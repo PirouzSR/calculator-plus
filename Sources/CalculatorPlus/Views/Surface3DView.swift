@@ -1,10 +1,11 @@
 import SwiftUI
 import SceneKit
 
-/// 3D surface plotter: z = f(x, y) rendered as a height-colored SceneKit mesh.
+/// 3D surface plotter: any number of z = f(x, y) surfaces rendered as
+/// SceneKit meshes, with optional intersection highlighting.
 struct Surface3DView: View {
     @Bindable var model: SurfaceModel
-    @State private var mesh: SurfaceMesh?
+    @State private var meshes: [(item: SurfaceModel.Item, mesh: SurfaceMesh)] = []
     @State private var lines: SurfaceLines?
     @State private var meshRevision = 0
 
@@ -15,58 +16,73 @@ struct Surface3DView: View {
         ("Gaussian", "4 e^(-(x^2 + y^2)/8)"),
         ("Monkey saddle", "(x^3 - 3 x y^2) / 40"),
         ("Egg crate", "sin(x) + cos(y)"),
+        ("Tilted plane", "(x + y) / 4"),
     ]
+
+    private var rebuildKey: String {
+        let expressions = model.items.map { "\($0.text)|\($0.isVisible)|\($0.colorIndex)" }
+            .joined(separator: "§")
+        return "\(expressions)|\(model.domain)|\(Int(model.resolution))|\(model.showsIntersections)"
+    }
 
     var body: some View {
         HStack(spacing: 0) {
             controls
                 .frame(width: 300)
             Divider()
-            SurfaceSceneView(mesh: mesh, lines: lines, meshRevision: meshRevision,
+            SurfaceSceneView(meshes: meshes.map(\.mesh), lines: lines,
+                             meshRevision: meshRevision,
                              domain: model.domain, wireframe: model.wireframe)
                 .background(Theme.canvasBackground)
         }
-        .task(id: "\(model.text)|\(model.domain)|\(Int(model.resolution))|\(model.showsIntersections)") {
+        .task(id: rebuildKey) {
             // Debounce rebuilds while the user types or drags sliders.
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            if let built = model.buildMesh() {
-                mesh = built
-                lines = model.showsIntersections ? model.intersectionLines(for: built) : nil
-                meshRevision += 1
-            }
+            let built = model.buildMeshes()
+            meshes = built
+            lines = model.showsIntersections && !built.isEmpty
+                ? model.intersectionLines(for: built)
+                : nil
+            meshRevision += 1
         }
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Surface")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Surfaces")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Menu {
+                    ForEach(Self.presets, id: \.name) { preset in
+                        Button(preset.name) { model.addItem(text: preset.expression) }
+                    }
+                } label: {
+                    Image(systemName: "sparkles")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Add a preset surface")
 
-            HStack(spacing: 4) {
-                Text("z =")
-                    .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-                TextField("f(x, y)", text: $model.text)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13, design: .monospaced))
-                    .autocorrectionDisabled()
+                Button {
+                    model.addItem()
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .buttonStyle(.borderless)
+                .help("Add surface")
             }
 
-            if let error = model.parseError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.yellow)
-            }
-
-            Menu("Presets") {
-                ForEach(Self.presets, id: \.name) { preset in
-                    Button(preset.name) { model.text = preset.expression }
+            ScrollView {
+                VStack(spacing: 1) {
+                    ForEach($model.items) { $item in
+                        SurfaceExpressionRow(item: $item, model: model)
+                    }
                 }
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            .frame(maxHeight: 170)
 
             VStack(spacing: 2) {
                 HStack {
@@ -101,10 +117,14 @@ struct Surface3DView: View {
             Toggle("Show intersections", isOn: $model.showsIntersections)
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .help("Highlight the x = 0 and y = 0 cross-sections (white) and the z = 0 contour (orange)")
+                .help("x = 0 / y = 0 cross-sections (white), z = 0 contours (orange), and surface–surface intersection curves (bright white)")
 
             Spacer()
 
+            Text("Single surface colors by height; multiple surfaces use their swatch colors.")
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
             Text("Drag to orbit · scroll to zoom\n⌥-drag to roll · ⌘-drag to pan")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
@@ -113,17 +133,80 @@ struct Surface3DView: View {
     }
 }
 
-/// SceneKit host. Rebuilds the surface geometry when the mesh revision
-/// changes, preserving the user's camera.
+/// One editable surface row: color swatch, "z =" field, visibility, delete.
+private struct SurfaceExpressionRow: View {
+    @Binding var item: SurfaceModel.Item
+    var model: SurfaceModel
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                item.colorIndex = (item.colorIndex + 1) % GraphPalette.colors.count
+            } label: {
+                Circle()
+                    .fill(item.isVisible ? GraphPalette.color(item.colorIndex) : Color.gray.opacity(0.4))
+                    .frame(width: 14, height: 14)
+            }
+            .buttonStyle(.plain)
+            .help("Change color (used when several surfaces are shown)")
+
+            HStack(spacing: 4) {
+                Text("z =")
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                TextField("f(x, y)", text: $item.text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13, design: .monospaced))
+                    .autocorrectionDisabled()
+            }
+
+            if let error = model.parseError(for: item) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.yellow)
+                    .help(error)
+            }
+
+            Button {
+                item.isVisible.toggle()
+            } label: {
+                Image(systemName: item.isVisible ? "eye" : "eye.slash")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(item.isVisible ? "Hide" : "Show")
+
+            Button {
+                model.removeItem(item)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .opacity(isHovering ? 1 : 0)
+            .help("Remove")
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 7)
+        .background(isHovering ? Color.white.opacity(0.04) : .clear)
+        .onHover { isHovering = $0 }
+    }
+}
+
+/// SceneKit host. Rebuilds surface geometry when the mesh revision changes,
+/// preserving the user's camera.
 struct SurfaceSceneView: NSViewRepresentable {
-    let mesh: SurfaceMesh?
+    let meshes: [SurfaceMesh]
     let lines: SurfaceLines?
     let meshRevision: Int
     let domain: Double
     let wireframe: Bool
 
     final class Coordinator {
-        var surfaceNode: SCNNode?
+        var surfaceNodes: [SCNNode] = []
         var linesNode: SCNNode?
         var axesNode: SCNNode?
         var lastRevision = -1
@@ -169,11 +252,13 @@ struct SurfaceSceneView: NSViewRepresentable {
             coordinator.lastDomain = domain
         }
 
-        if coordinator.lastRevision != meshRevision, let mesh {
-            coordinator.surfaceNode?.removeFromParentNode()
-            let node = SCNNode(geometry: Self.makeGeometry(from: mesh))
-            scene.rootNode.addChildNode(node)
-            coordinator.surfaceNode = node
+        if coordinator.lastRevision != meshRevision {
+            coordinator.surfaceNodes.forEach { $0.removeFromParentNode() }
+            coordinator.surfaceNodes = meshes.map { mesh in
+                let node = SCNNode(geometry: Self.makeGeometry(from: mesh))
+                scene.rootNode.addChildNode(node)
+                return node
+            }
 
             coordinator.linesNode?.removeFromParentNode()
             coordinator.linesNode = nil
@@ -186,38 +271,6 @@ struct SurfaceSceneView: NSViewRepresentable {
         }
 
         view.debugOptions = wireframe ? [.showWireframe] : []
-    }
-
-    /// Bright unlit polylines: coordinate-plane cross-sections in white,
-    /// the z = 0 contour in Calculator-orange.
-    private static func makeLinesNode(from lines: SurfaceLines) -> SCNNode {
-        let root = SCNNode()
-
-        func lineGeometry(points: [SIMD3<Float>], indices: [UInt32], color: NSColor) -> SCNGeometry? {
-            guard !indices.isEmpty else { return nil }
-            let vertices = points.map { SCNVector3($0.x, $0.y, $0.z) }
-            let source = SCNGeometrySource(vertices: vertices)
-            let element = SCNGeometryElement(indices: indices, primitiveType: .line)
-            let geometry = SCNGeometry(sources: [source], elements: [element])
-            let material = SCNMaterial()
-            material.lightingModel = .constant
-            material.diffuse.contents = color
-            material.emission.contents = color
-            geometry.materials = [material]
-            return geometry
-        }
-
-        if let cross = lineGeometry(points: lines.crossSectionPoints,
-                                    indices: lines.crossSectionIndices,
-                                    color: NSColor(white: 0.95, alpha: 1)) {
-            root.addChildNode(SCNNode(geometry: cross))
-        }
-        if let contour = lineGeometry(points: lines.contourPoints,
-                                      indices: lines.contourIndices,
-                                      color: NSColor(red: 1.0, green: 0.62, blue: 0.04, alpha: 1)) {
-            root.addChildNode(SCNNode(geometry: contour))
-        }
-        return root
     }
 
     private static func makeGeometry(from mesh: SurfaceMesh) -> SCNGeometry {
@@ -249,6 +302,44 @@ struct SurfaceSceneView: NSViewRepresentable {
         material.shininess = 24
         geometry.materials = [material]
         return geometry
+    }
+
+    /// Bright unlit polylines: plane cross-sections in soft white, z = 0
+    /// contours in Calculator-orange, surface–surface intersections in
+    /// full white (the loudest, since they're usually what you're after).
+    private static func makeLinesNode(from lines: SurfaceLines) -> SCNNode {
+        let root = SCNNode()
+
+        func lineGeometry(points: [SIMD3<Float>], indices: [UInt32], color: NSColor) -> SCNGeometry? {
+            guard !indices.isEmpty else { return nil }
+            let vertices = points.map { SCNVector3($0.x, $0.y, $0.z) }
+            let source = SCNGeometrySource(vertices: vertices)
+            let element = SCNGeometryElement(indices: indices, primitiveType: .line)
+            let geometry = SCNGeometry(sources: [source], elements: [element])
+            let material = SCNMaterial()
+            material.lightingModel = .constant
+            material.diffuse.contents = color
+            material.emission.contents = color
+            geometry.materials = [material]
+            return geometry
+        }
+
+        if let cross = lineGeometry(points: lines.crossSectionPoints,
+                                    indices: lines.crossSectionIndices,
+                                    color: NSColor(white: 0.75, alpha: 1)) {
+            root.addChildNode(SCNNode(geometry: cross))
+        }
+        if let contour = lineGeometry(points: lines.contourPoints,
+                                      indices: lines.contourIndices,
+                                      color: NSColor(red: 1.0, green: 0.62, blue: 0.04, alpha: 1)) {
+            root.addChildNode(SCNNode(geometry: contour))
+        }
+        if let surface = lineGeometry(points: lines.surfacePoints,
+                                      indices: lines.surfaceIndices,
+                                      color: NSColor.white) {
+            root.addChildNode(SCNNode(geometry: surface))
+        }
+        return root
     }
 
     private static func makeAxes(length: Double) -> SCNNode {

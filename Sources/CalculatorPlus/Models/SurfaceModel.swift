@@ -18,23 +18,34 @@ struct SurfaceMesh {
     var valid: [Bool]
 }
 
-/// Highlight polylines derived from a mesh: coordinate-plane cross-sections
-/// (x = 0, y = 0) and the z = 0 level-set contour. Line-list layout
-/// (every index pair is one segment).
+/// Highlight polylines: coordinate-plane cross-sections (x = 0, y = 0),
+/// z = 0 level-set contours, and surface–surface intersection curves.
+/// Line-list layout (every index pair is one segment).
 struct SurfaceLines {
     var crossSectionPoints: [SIMD3<Float>] = []
     var crossSectionIndices: [UInt32] = []
     var contourPoints: [SIMD3<Float>] = []
     var contourIndices: [UInt32] = []
+    var surfacePoints: [SIMD3<Float>] = []
+    var surfaceIndices: [UInt32] = []
 
-    var isEmpty: Bool { crossSectionIndices.isEmpty && contourIndices.isEmpty }
+    var isEmpty: Bool {
+        crossSectionIndices.isEmpty && contourIndices.isEmpty && surfaceIndices.isEmpty
+    }
 }
 
-/// Drives the 3D surface mode.
+/// Drives the 3D surface mode: expression list + sampling/mesh math.
 @MainActor @Observable
 final class SurfaceModel {
-    var text: String {
-        didSet { UserDefaults.standard.set(text, forKey: "surfaceExpression") }
+    struct Item: Identifiable, Codable, Equatable {
+        var id = UUID()
+        var text: String = ""
+        var colorIndex: Int = 0
+        var isVisible: Bool = true
+    }
+
+    var items: [Item] {
+        didSet { persist() }
     }
     var domain: Double {
         didSet { UserDefaults.standard.set(domain, forKey: "surfaceDomain") }
@@ -44,33 +55,82 @@ final class SurfaceModel {
     var showsIntersections: Bool {
         didSet { UserDefaults.standard.set(showsIntersections, forKey: "surfaceShowsIntersections") }
     }
-    var parseError: String?
 
     init() {
         let defaults = UserDefaults.standard
-        text = defaults.string(forKey: "surfaceExpression") ?? "sin(x) cos(y)"
+        if let data = defaults.data(forKey: "surfaceItems"),
+           let stored = try? JSONDecoder().decode([Item].self, from: data), !stored.isEmpty {
+            items = stored
+        } else {
+            // Migrate the pre-multi-surface single expression if present.
+            let legacy = defaults.string(forKey: "surfaceExpression") ?? "sin(x) cos(y)"
+            items = [Item(text: legacy, colorIndex: 0)]
+        }
         let storedDomain = defaults.double(forKey: "surfaceDomain")
         domain = storedDomain > 0 ? storedDomain : 6
         showsIntersections = defaults.bool(forKey: "surfaceShowsIntersections")
     }
 
-    /// Samples f over [-domain, domain]² and builds positions/normals/colors.
-    /// Returns nil (and sets `parseError`) when the expression doesn't parse.
-    func buildMesh() -> SurfaceMesh? {
-        let expr: Expr
+    // MARK: - Expression list
+
+    func addItem(text: String = "") {
+        let usedColors = Set(items.map(\.colorIndex))
+        let nextColor = (0..<GraphPalette.colors.count).first { !usedColors.contains($0) }
+            ?? items.count % GraphPalette.colors.count
+        items.append(Item(text: text, colorIndex: nextColor))
+    }
+
+    func removeItem(_ item: Item) {
+        items.removeAll { $0.id == item.id }
+        if items.isEmpty { items = [Item()] }
+    }
+
+    /// Parse/validation error for one row (nil when OK or empty).
+    func parseError(for item: Item) -> String? {
+        let trimmed = normalized(item.text)
+        guard !trimmed.isEmpty else { return nil }
         do {
-            expr = try Parser.parse(text)
+            let expr = try Parser.parse(trimmed)
             let unknown = expr.variables.subtracting(["x", "y"]).subtracting(Evaluator.constants.keys)
             guard unknown.isEmpty else {
-                parseError = "Unknown variable: \(unknown.sorted().joined(separator: ", "))"
+                return "Unknown variable: \(unknown.sorted().joined(separator: ", "))"
+            }
+            return nil
+        } catch {
+            return (error as? MathError)?.errorDescription ?? "Invalid expression"
+        }
+    }
+
+    /// Tolerates a leading "z =" or "f(x, y) =".
+    private func normalized(_ text: String) -> String {
+        var trimmed = text.trimmingCharacters(in: .whitespaces)
+        if let match = trimmed.firstMatch(of: /^([a-zA-Z]\w*\s*\([^)]*\)|z)\s*=\s*/) {
+            trimmed = String(trimmed[match.range.upperBound...])
+        }
+        return trimmed
+    }
+
+    // MARK: - Mesh building
+
+    /// Samples every visible, parseable surface over [-domain, domain]² on a
+    /// shared grid (which makes surface–surface intersections cheap).
+    func buildMeshes() -> [(item: Item, mesh: SurfaceMesh)] {
+        let visible = items.filter { item in
+            item.isVisible && parseError(for: item) == nil
+                && !normalized(item.text).isEmpty
+        }
+        let useHeightGradient = visible.count == 1
+        return visible.compactMap { item in
+            guard let expr = try? Parser.parse(normalized(item.text)) else { return nil }
+            guard let mesh = sample(expr,
+                                    tint: useHeightGradient ? nil : GraphPalette.rgb(item.colorIndex)) else {
                 return nil
             }
-        } catch {
-            parseError = (error as? MathError)?.errorDescription ?? "Invalid expression"
-            return nil
+            return (item, mesh)
         }
-        parseError = nil
+    }
 
+    private func sample(_ expr: Expr, tint: SIMD3<Float>?) -> SurfaceMesh? {
         let n = max(Int(resolution), 16)
         let d = domain
         let step = 2 * d / Double(n - 1)
@@ -98,10 +158,7 @@ final class SurfaceModel {
                 }
             }
         }
-        guard zMin.isFinite, zMax.isFinite else {
-            parseError = "No finite values on this domain"
-            return nil
-        }
+        guard zMin.isFinite, zMax.isFinite else { return nil }
         let zSpan = max(zMax - zMin, 1e-9)
 
         var positions = [SIMD3<Float>](repeating: .zero, count: n * n)
@@ -125,7 +182,16 @@ final class SurfaceModel {
                 let dzdy = Float((zU - zD) / (2 * step))
                 normals[index] = simd_normalize(SIMD3(-dzdx, 1, -dzdy))
 
-                colors[index] = Self.heightColor(normalized: (z - zMin) / zSpan)
+                let t = (z - zMin) / zSpan
+                if let tint {
+                    // Palette color shaded by height so overlapping surfaces
+                    // stay distinguishable.
+                    let shade = Float(0.65 + 0.55 * t)
+                    let shaded = simd_clamp(tint * shade, SIMD3(repeating: 0), SIMD3(repeating: 1))
+                    colors[index] = SIMD4(shaded.x, shaded.y, shaded.z, 1)
+                } else {
+                    colors[index] = Self.heightColor(normalized: t)
+                }
             }
         }
 
@@ -148,32 +214,75 @@ final class SurfaceModel {
                            gridSize: n, domain: d, zValues: zValues, valid: valid)
     }
 
-    /// Extracts highlight lines from a built mesh: the x = 0 and y = 0
-    /// plane cross-sections and the z = 0 contour (marching squares).
-    /// Lines float slightly above the surface to avoid z-fighting.
-    func intersectionLines(for mesh: SurfaceMesh) -> SurfaceLines {
+    // MARK: - Intersection lines
+
+    /// Highlight lines for the whole scene: per-surface plane cross-sections
+    /// and z = 0 contours, plus intersection curves between every pair of
+    /// surfaces (marching squares over the difference field, which is exact
+    /// on the shared grid).
+    func intersectionLines(for meshes: [(item: Item, mesh: SurfaceMesh)]) -> SurfaceLines {
+        var lines = SurfaceLines()
+        guard let first = meshes.first?.mesh else { return lines }
+        let n = first.gridSize
+        let d = first.domain
+        let step = 2 * d / Double(n - 1)
+        let globalSpan = meshes.map { $0.mesh.zMax - $0.mesh.zMin }.max() ?? 1
+        let lift = Float(max(globalSpan, 0.5) * 0.008)
+
+        func coordinate(_ index: Int) -> Double { -d + Double(index) * step }
+
+        for (_, mesh) in meshes {
+            appendCrossSections(of: mesh, into: &lines, lift: lift)
+            // z = 0 contour: field is the surface height itself.
+            marchingSquares(gridSize: n, coordinate: coordinate,
+                            field: { row, col in
+                                mesh.valid[row * n + col] ? mesh.zValues[row * n + col] : nil
+                            },
+                            height: { _, _ in Double(lift) },
+                            points: &lines.contourPoints, indices: &lines.contourIndices)
+        }
+
+        // Surface–surface intersection curves.
+        for a in meshes.indices {
+            for b in meshes.indices where b > a {
+                let meshA = meshes[a].mesh
+                let meshB = meshes[b].mesh
+                marchingSquares(gridSize: n, coordinate: coordinate,
+                                field: { row, col in
+                                    let index = row * n + col
+                                    guard meshA.valid[index], meshB.valid[index] else { return nil }
+                                    return meshA.zValues[index] - meshB.zValues[index]
+                                },
+                                height: { index0, fraction in
+                                    // Height along the crossing edge, taken from surface A
+                                    // (both surfaces agree there by construction).
+                                    let (i0, i1) = index0
+                                    let z0 = meshA.zValues[i0]
+                                    let z1 = meshA.zValues[i1]
+                                    return z0 + (z1 - z0) * fraction + Double(lift)
+                                },
+                                points: &lines.surfacePoints, indices: &lines.surfaceIndices)
+            }
+        }
+        return lines
+    }
+
+    private func appendCrossSections(of mesh: SurfaceMesh, into lines: inout SurfaceLines, lift: Float) {
         let n = mesh.gridSize
         let d = mesh.domain
         let step = 2 * d / Double(n - 1)
-        let lift = Float(max(mesh.zMax - mesh.zMin, 0.5) * 0.008)
-        var lines = SurfaceLines()
-
+        func coordinate(_ index: Int) -> Double { -d + Double(index) * step }
         func z(_ row: Int, _ col: Int) -> Double { mesh.zValues[row * n + col] }
         func isValid(_ row: Int, _ col: Int) -> Bool { mesh.valid[row * n + col] }
-        func coordinate(_ index: Int) -> Double { -d + Double(index) * step }
 
-        // Index of the grid interval containing zero (grids are symmetric,
-        // so it always exists for d > 0).
         let zeroCell = min(max(Int((0 + d) / step), 0), n - 2)
         let t = (0 - coordinate(zeroCell)) / step
 
-        // x = 0 cross-section: interpolate between columns around x = 0.
         var previousIndex: UInt32?
         for row in 0..<n {
             guard isValid(row, zeroCell), isValid(row, zeroCell + 1) else { previousIndex = nil; continue }
             let height = z(row, zeroCell) * (1 - t) + z(row, zeroCell + 1) * t
-            let point = SIMD3<Float>(0, Float(height) + lift, Float(coordinate(row)))
-            lines.crossSectionPoints.append(point)
+            lines.crossSectionPoints.append(SIMD3(0, Float(height) + lift, Float(coordinate(row))))
             let index = UInt32(lines.crossSectionPoints.count - 1)
             if let previous = previousIndex {
                 lines.crossSectionIndices.append(contentsOf: [previous, index])
@@ -181,52 +290,73 @@ final class SurfaceModel {
             previousIndex = index
         }
 
-        // y = 0 cross-section: interpolate between rows around y = 0.
         previousIndex = nil
         for col in 0..<n {
             guard isValid(zeroCell, col), isValid(zeroCell + 1, col) else { previousIndex = nil; continue }
             let height = z(zeroCell, col) * (1 - t) + z(zeroCell + 1, col) * t
-            let point = SIMD3<Float>(Float(coordinate(col)), Float(height) + lift, 0)
-            lines.crossSectionPoints.append(point)
+            lines.crossSectionPoints.append(SIMD3(Float(coordinate(col)), Float(height) + lift, 0))
             let index = UInt32(lines.crossSectionPoints.count - 1)
             if let previous = previousIndex {
                 lines.crossSectionIndices.append(contentsOf: [previous, index])
             }
             previousIndex = index
         }
+    }
 
-        // z = 0 contour via marching squares.
+    /// Generic marching squares over a scalar field on the sample grid.
+    /// `field` returns nil for invalid samples. `height` receives the two
+    /// flat grid indices of the crossed edge plus the interpolation fraction
+    /// and returns the scene height for the emitted point.
+    private func marchingSquares(gridSize n: Int,
+                                 coordinate: (Int) -> Double,
+                                 field: (Int, Int) -> Double?,
+                                 height: ((Int, Int), Double) -> Double,
+                                 points: inout [SIMD3<Float>],
+                                 indices: inout [UInt32]) {
         for row in 0..<(n - 1) {
             for col in 0..<(n - 1) {
-                guard isValid(row, col), isValid(row, col + 1),
-                      isValid(row + 1, col), isValid(row + 1, col + 1) else { continue }
-                let corners = [
-                    (x: coordinate(col), y: coordinate(row), z: z(row, col)),
-                    (x: coordinate(col + 1), y: coordinate(row), z: z(row, col + 1)),
-                    (x: coordinate(col + 1), y: coordinate(row + 1), z: z(row + 1, col + 1)),
-                    (x: coordinate(col), y: coordinate(row + 1), z: z(row + 1, col)),
-                ]
+                let cornerIndices = [(row, col), (row, col + 1), (row + 1, col + 1), (row + 1, col)]
+                var values: [Double] = []
+                values.reserveCapacity(4)
+                for (r, c) in cornerIndices {
+                    guard let v = field(r, c) else { values = []; break }
+                    values.append(v)
+                }
+                guard values.count == 4 else { continue }
+
                 var crossings: [SIMD3<Float>] = []
                 for i in 0..<4 {
-                    let a = corners[i]
-                    let b = corners[(i + 1) % 4]
-                    guard (a.z < 0) != (b.z < 0) else { continue }
-                    let f = a.z / (a.z - b.z)
-                    crossings.append(SIMD3(Float(a.x + (b.x - a.x) * f),
-                                           lift,
-                                           Float(a.y + (b.y - a.y) * f)))
+                    let (r0, c0) = cornerIndices[i]
+                    let (r1, c1) = cornerIndices[(i + 1) % 4]
+                    let v0 = values[i]
+                    let v1 = values[(i + 1) % 4]
+                    guard (v0 < 0) != (v1 < 0) else { continue }
+                    let fraction = v0 / (v0 - v1)
+                    let x0 = coordinate(c0), x1 = coordinate(c1)
+                    let y0 = coordinate(r0), y1 = coordinate(r1)
+                    let h = height((r0 * n + c0, r1 * n + c1), fraction)
+                    crossings.append(SIMD3(Float(x0 + (x1 - x0) * fraction),
+                                           Float(h),
+                                           Float(y0 + (y1 - y0) * fraction)))
                 }
                 var pair = 0
                 while pair + 1 < crossings.count {
-                    let base = UInt32(lines.contourPoints.count)
-                    lines.contourPoints.append(crossings[pair])
-                    lines.contourPoints.append(crossings[pair + 1])
-                    lines.contourIndices.append(contentsOf: [base, base + 1])
+                    let base = UInt32(points.count)
+                    points.append(crossings[pair])
+                    points.append(crossings[pair + 1])
+                    indices.append(contentsOf: [base, base + 1])
                     pair += 2
                 }
             }
         }
-        return lines
+    }
+
+    // MARK: - Persistence & colors
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(items) {
+            UserDefaults.standard.set(data, forKey: "surfaceItems")
+        }
     }
 
     /// Cool-to-warm gradient by normalized height (0…1).

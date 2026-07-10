@@ -96,6 +96,13 @@ struct SolverView: View {
                 }
             }
 
+            if model.editorMode == .visual {
+                Text("Click into any field first to nest a block there — e.g. a fraction inside an integral. Integral bounds may stay empty for an indefinite integral.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             Button {
                 model.solve()
             } label: {
@@ -182,41 +189,72 @@ struct SolverView: View {
 
 // MARK: - Visual equation canvas
 
-/// Horizontal strip of editable segments: text runs and structured blocks.
+/// Horizontal strip of editable segments. Blocks nest: focusing a slot and
+/// pressing a palette button inserts the new block inside that slot.
 private struct EquationCanvas: View {
     @Bindable var model: SolverModel
+    @FocusState private var focusedTextID: UUID?
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .center, spacing: 5) {
-                ForEach($model.segments) { $segment in
-                    if segment.blockKind != nil {
-                        BlockSegmentView(segment: $segment) {
-                            model.removeSegment(segment.id)
-                        }
-                    } else {
-                        TextField(model.segments.count == 1 ? "type an equation…" : "…",
-                                  text: $segment.textValue)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 15, design: .monospaced))
-                            .autocorrectionDisabled()
-                            .fixedSize()
-                            .frame(minWidth: 24)
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 14)
+            EquationLineView(model: model,
+                             line: model.segments,
+                             placeholder: "type an equation…",
+                             fontSize: 15,
+                             focus: $focusedTextID)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 14)
         }
-        .frame(minHeight: 96, maxHeight: 130)
+        .frame(minHeight: 96, maxHeight: 150)
         .background(Color.white.opacity(0.06), in: .rect(cornerRadius: 10))
+        .onChange(of: focusedTextID) { _, newValue in
+            if let newValue { model.focusedTextID = newValue }
+        }
+        .onChange(of: model.pendingFocusID) { _, newValue in
+            if let newValue {
+                focusedTextID = newValue
+                model.focusedTextID = newValue
+                model.pendingFocusID = nil
+            }
+        }
     }
 }
 
-/// Renders one structured block with typeable slots laid out like real math.
+/// One sub-equation: a horizontal run of text fields and nested blocks.
+private struct EquationLineView: View {
+    var model: SolverModel
+    let line: [MathSegment]
+    var placeholder: String = ""
+    var fontSize: Double = 13
+    var focus: FocusState<UUID?>.Binding
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 4) {
+            ForEach(line) { segment in
+                if segment.blockKind != nil {
+                    BlockSegmentView(model: model, segment: segment, focus: focus)
+                } else {
+                    TextField(line.count == 1 ? placeholder : "…",
+                              text: model.textBinding(for: segment.id))
+                        .textFieldStyle(.plain)
+                        .font(.system(size: fontSize, design: .monospaced))
+                        .autocorrectionDisabled()
+                        .focused(focus, equals: segment.id)
+                        .fixedSize()
+                        .frame(minWidth: fontSize * 1.4)
+                }
+            }
+        }
+    }
+}
+
+/// Renders one structured block with sub-equation slots laid out like real
+/// math. Slots recurse through EquationLineView (via AnyView), so blocks
+/// nest arbitrarily.
 private struct BlockSegmentView: View {
-    @Binding var segment: MathSegment
-    let onDelete: () -> Void
+    var model: SolverModel
+    let segment: MathSegment
+    var focus: FocusState<UUID?>.Binding
     @State private var isHovering = false
 
     var body: some View {
@@ -225,7 +263,9 @@ private struct BlockSegmentView: View {
             .background(Color.white.opacity(isHovering ? 0.07 : 0.03), in: .rect(cornerRadius: 6))
             .overlay(alignment: .topTrailing) {
                 if isHovering {
-                    Button(action: onDelete) {
+                    Button {
+                        model.removeSegment(segment.id)
+                    } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
@@ -238,19 +278,19 @@ private struct BlockSegmentView: View {
             .onHover { isHovering = $0 }
     }
 
+    /// A slot renders its sub-equation; the AnyView breaks the recursive
+    /// opaque-type cycle EquationLineView → BlockSegmentView → …
     private func slot(_ index: Int, size: Double = 12, minWidth: Double = 22) -> some View {
         let hints = segment.blockKind?.slotHints ?? []
-        return TextField(hints.indices.contains(index) ? hints[index] : "",
-                         text: $segment[slot: index])
-            .textFieldStyle(.plain)
-            .font(.system(size: size, design: .monospaced))
-            .multilineTextAlignment(.center)
-            .autocorrectionDisabled()
-            .fixedSize()
-            .frame(minWidth: minWidth)
-            .padding(.horizontal, 3)
-            .padding(.vertical, 1)
-            .background(Color.white.opacity(0.09), in: .rect(cornerRadius: 4))
+        let hint = hints.indices.contains(index) ? hints[index] : ""
+        let line = segment.slots.indices.contains(index) ? segment.slots[index] : []
+        return AnyView(
+            EquationLineView(model: model, line: line, placeholder: hint, fontSize: size, focus: focus)
+                .frame(minWidth: minWidth)
+                .padding(.horizontal, 3)
+                .padding(.vertical, 1)
+                .background(Color.white.opacity(0.09), in: .rect(cornerRadius: 4))
+        )
     }
 
     private var fractionBar: some View {

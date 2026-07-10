@@ -48,19 +48,25 @@ snap to 1-2-5, and curves break cleanly at asymptotes. Toggle
 crossings as labeled points (found numerically by sign-scan + bisection,
 so they work for any expression).
 
-**3D** — plot `z = f(x, y)` as a height-colored surface with orbit/zoom/pan
-camera, adjustable domain and mesh resolution, wireframe overlay, and
-built-in presets (ripple, saddle, Gaussian…). Its **Show intersections**
-toggle traces the x = 0 and y = 0 cross-sections in white and the z = 0
-level set (marching squares) in orange, right on the surface.
+**3D** — plot **any number of surfaces** `z = f(x, y)` together, each with
+its own color and visibility toggle, over an adjustable domain and mesh
+resolution with orbit/zoom/pan camera, wireframe overlay, and built-in
+presets (ripple, saddle, Gaussian…). One surface colors by height; several
+use their swatch colors. **Show intersections** traces each surface's
+x = 0 / y = 0 cross-sections, its z = 0 level set, and — the fun part —
+the **intersection curves between surfaces** (marching squares on the
+shared sample grid), drawn right on the geometry.
 
 **Solver** — build equations **visually**: fractions, roots, powers,
 integrals, sums, limits, and matrices are real structured blocks with
-typeable slots, laid out like textbook math (a raw LaTeX/text mode is one
-click away, and the pane always shows exactly what will be sent). Queries go
-to the **Wolfram|Alpha Full Results API**, and results come back as
-typeset math rendered dark-on-dark to match the app. Add your free App ID
-in *Settings → Solver* (2,000 queries/month at
+typeable slots laid out like textbook math — and they **nest**: focus a
+slot and insert another block to put a fraction inside an integral. Blocks
+validate sensibly (indefinite integrals with empty bounds, unbounded sums,
+default variables all just work), and the pane always previews the exact
+query. A raw LaTeX/text mode is one click away. Queries go to the
+**Wolfram|Alpha Full Results API**, and results come back as typeset math
+rendered dark-on-dark to match the app. Add your free App ID in
+*Settings → Solver* (2,000 queries/month at
 [developer.wolframalpha.com](https://developer.wolframalpha.com)).
 
 ![Solver mode](docs/images/solver.png)

@@ -20,6 +20,13 @@ enum ScreenshotSupport {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
             let app = AppModel.shared
+            // Stage representative demo content.
+            app.graph.showsIntersections = true
+            app.surface.showsIntersections = true
+            app.surface.items = [
+                SurfaceModel.Item(text: "sin(x) cos(y)", colorIndex: 0),
+                SurfaceModel.Item(text: "(x^2 - y^2) / 12", colorIndex: 1),
+            ]
             for mode in AppModel.Mode.allCases {
                 app.mode = mode
                 try? await Task.sleep(for: .seconds(2.0))

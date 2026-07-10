@@ -93,11 +93,18 @@ Sources/CalculatorPlus/
 - The primary editor is a **visual equation builder**: the equation is a
   sequence of segments — free-text runs and structured blocks (fraction,
   roots, powers, ∫/∑/∏ with bound slots, d/dx, lim, 2×2 matrix) rendered as
-  real math layouts with typeable slot fields. Segments serialize to
+  real math layouts with typeable slot fields. **Slots hold sub-equations,
+  so blocks nest**: inserting from the palette targets the focused slot
+  (`MathEquation` does id-keyed tree edits). Segments serialize to
   Wolfram-language text (`integral_(a)^(b) (f) dx`, `(p)/(q)`, `{{a,b},{c,d}}`),
   which Wolfram|Alpha parses far more reliably than raw LaTeX; the pane
   always previews the exact query. A Text mode remains for LaTeX or natural
   language ("solve …", "integrate …").
+- Validation is per-slot, not blanket: empty integral bounds mean an
+  indefinite integral, sums/products may be unbounded (or default their
+  upper bound to ∞), variables default to x/n, an empty root degree means √ —
+  while genuinely required fields (fraction parts, limit targets, matrix
+  entries) produce specific error messages.
 - Results use the Full Results API with `format=image,plaintext` **plus
   `background`/`foreground` parameters matched to the card color**, so pods
   arrive as typeset math that blends into the dark UI instead of plaintext

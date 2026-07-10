@@ -57,6 +57,20 @@ enum GraphPalette {
     static func color(_ index: Int) -> Color {
         colors[((index % colors.count) + colors.count) % colors.count]
     }
+
+    /// The same palette as raw RGB, for vertex-color meshes.
+    static let rgbValues: [SIMD3<Float>] = [
+        SIMD3(0.28, 0.56, 0.85),
+        SIMD3(0.86, 0.35, 0.33),
+        SIMD3(0.30, 0.66, 0.39),
+        SIMD3(0.60, 0.42, 0.83),
+        SIMD3(0.98, 0.58, 0.22),
+        SIMD3(0.35, 0.75, 0.78),
+    ]
+
+    static func rgb(_ index: Int) -> SIMD3<Float> {
+        rgbValues[((index % rgbValues.count) + rgbValues.count) % rgbValues.count]
+    }
 }
 
 /// Drives the 2D graphing mode: expression list, parameter sliders, viewport.
