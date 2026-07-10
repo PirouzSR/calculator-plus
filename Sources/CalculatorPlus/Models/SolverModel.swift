@@ -246,6 +246,19 @@ final class SolverModel {
         segments = line
     }
 
+    /// Backspace in an empty text field deletes the block right before it,
+    /// like deleting any other character. Returns false when there is no
+    /// block there (so the key event falls through to normal handling).
+    func deleteBlock(beforeText id: UUID) -> Bool {
+        var line = segments
+        guard let focusTarget = MathEquation.deleteBlockBefore(textID: id, in: &line) else {
+            return false
+        }
+        segments = line
+        pendingFocusID = focusTarget
+        return true
+    }
+
     func clearEquation() {
         if editorMode == .visual {
             segments = [.text("")]

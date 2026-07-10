@@ -121,3 +121,42 @@ struct SerializationTests {
         #expect(serialize(decoded) == serialize(original))
     }
 }
+
+@Suite("Backspace block deletion")
+struct BlockDeletionTests {
+    @Test func deletesBlockAndMergesText() {
+        var line: [MathSegment] = [.text("x"), block(.power, ["2"]), .text(" + 1")]
+        let trailingID = line[2].id
+        let focus = MathEquation.deleteBlockBefore(textID: trailingID, in: &line)
+        // "x" and " + 1" merge into one text run; focus lands on it.
+        #expect(line.count == 1)
+        #expect(line[0].textValue == "x + 1")
+        #expect(focus == line[0].id)
+    }
+
+    @Test func deletesBlockAtLineStart() {
+        var line: [MathSegment] = [block(.sqrt, ["x"]), .text("")]
+        let textID = line[1].id
+        let focus = MathEquation.deleteBlockBefore(textID: textID, in: &line)
+        #expect(line.count == 1)
+        #expect(line[0].textValue.isEmpty)
+        #expect(focus == textID)
+    }
+
+    @Test func noBlockBeforeReturnsNil() {
+        var line: [MathSegment] = [.text("abc"), .text("def")]
+        let secondID = line[1].id
+        #expect(MathEquation.deleteBlockBefore(textID: secondID, in: &line) == nil)
+        #expect(line.count == 2)
+    }
+
+    @Test func deletesNestedBlockInsideSlot() {
+        var integral = MathSegment.block(.integral)
+        integral.slots[2] = [block(.fraction, ["1", "x"]), .text("")]
+        var line: [MathSegment] = [integral]
+        let innerTextID = line[0].slots[2][1].id
+        let focus = MathEquation.deleteBlockBefore(textID: innerTextID, in: &line)
+        #expect(focus != nil)
+        #expect(line[0].slots[2].allSatisfy { $0.blockKind == nil })
+    }
+}

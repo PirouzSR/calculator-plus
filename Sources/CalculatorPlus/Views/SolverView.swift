@@ -97,7 +97,7 @@ struct SolverView: View {
             }
 
             if model.editorMode == .visual {
-                Text("Click into any field first to nest a block there — e.g. a fraction inside an integral. Integral bounds may stay empty for an indefinite integral.")
+                Text("Click into any field first to nest a block there — e.g. a fraction inside an integral. Integral bounds may stay empty for an indefinite integral. ⌫ in an empty field deletes the block before it.")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -242,6 +242,13 @@ private struct EquationLineView: View {
                         .focused(focus, equals: segment.id)
                         .fixedSize()
                         .frame(minWidth: fontSize * 1.4)
+                        .onKeyPress(.delete) {
+                            // Once this field is empty, backspace consumes
+                            // the block before it, like deleting text.
+                            let current = MathEquation.textValue(id: segment.id, in: model.segments) ?? ""
+                            guard current.isEmpty else { return .ignored }
+                            return model.deleteBlock(beforeText: segment.id) ? .handled : .ignored
+                        }
                 }
             }
         }

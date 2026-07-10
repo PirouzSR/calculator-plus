@@ -291,6 +291,38 @@ enum MathEquation {
         return setText(current + text, id: id, in: &line)
     }
 
+    /// Backspace-style deletion: removes the block segment immediately
+    /// before the text segment `id` (wherever it lives in the tree), then
+    /// merges the text run with a preceding text run if one is exposed.
+    /// Returns the id of the text segment that should hold focus, or nil
+    /// when there is no block to delete there.
+    static func deleteBlockBefore(textID: UUID, in line: inout [MathSegment]) -> UUID? {
+        if let index = line.firstIndex(where: { $0.id == textID }) {
+            guard case .text(let currentText) = line[index].kind,
+                  index > 0, line[index - 1].blockKind != nil else { return nil }
+            line.remove(at: index - 1)
+            let newIndex = index - 1
+            if newIndex > 0, case .text(let previousText) = line[newIndex - 1].kind {
+                let mergedID = line[newIndex - 1].id
+                line[newIndex - 1].kind = .text(previousText + currentText)
+                line.remove(at: newIndex)
+                return mergedID
+            }
+            return line[newIndex].id
+        }
+        for index in line.indices {
+            guard case .block = line[index].kind else { continue }
+            var slots = line[index].slots
+            for slotIndex in slots.indices {
+                if let focus = deleteBlockBefore(textID: textID, in: &slots[slotIndex]) {
+                    line[index].slots = slots
+                    return focus
+                }
+            }
+        }
+        return nil
+    }
+
     @discardableResult
     static func removeSegment(id: UUID, in line: inout [MathSegment]) -> Bool {
         if let index = line.firstIndex(where: { $0.id == id }) {
