@@ -20,6 +20,18 @@ enum ScreenshotSupport {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.5))
             let app = AppModel.shared
+
+            // Snapshot persisted state so demo staging doesn't clobber the
+            // user's real equations.
+            let preservedKeys = ["graphItems", "graphSliders", "graphViewport",
+                                 "graphShowsIntersections", "surfaceItems",
+                                 "surfaceShowsIntersections", "solverSegments",
+                                 "solverInput", "solverEditorMode", "appMode"]
+            let defaults = UserDefaults.standard
+            let preserved = preservedKeys.reduce(into: [String: Any]()) { result, key in
+                result[key] = defaults.object(forKey: key)
+            }
+
             // Stage representative demo content.
             app.graph.showsIntersections = true
             app.surface.showsIntersections = true
@@ -27,10 +39,23 @@ enum ScreenshotSupport {
                 SurfaceModel.Item(text: "sin(x) cos(y)", colorIndex: 0),
                 SurfaceModel.Item(text: "(x^2 - y^2) / 12", colorIndex: 1),
             ]
+            var power = MathSegment.block(.power)
+            power.slots = [[.text("2")]]
+            app.solver.editorMode = .visual
+            app.solver.segments = [.text("solve x"), power, .text("− 5x + 6 = 0")]
+
             for mode in AppModel.Mode.allCases {
                 app.mode = mode
                 try? await Task.sleep(for: .seconds(2.0))
                 capture(to: directory.appendingPathComponent("\(mode.rawValue).png"))
+            }
+
+            for key in preservedKeys {
+                if let value = preserved[key] {
+                    defaults.set(value, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
             }
             NSApp.terminate(nil)
         }

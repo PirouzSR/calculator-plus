@@ -116,10 +116,9 @@ private struct ExpressionRow: View {
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(isHovering ? .secondary : .tertiary)
             }
             .buttonStyle(.plain)
-            .opacity(isHovering ? 1 : 0)
             .help("Remove")
         }
         .padding(.horizontal, 12)

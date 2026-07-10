@@ -257,10 +257,17 @@ private struct BlockSegmentView: View {
     var focus: FocusState<UUID?>.Binding
     @State private var isHovering = false
 
+    /// Superscript/subscript blocks attach to the preceding term instead of
+    /// sitting in their own container at the baseline.
+    private var isScript: Bool {
+        segment.blockKind == .power || segment.blockKind == .subscriptScript
+    }
+
     var body: some View {
         blockBody
-            .padding(4)
-            .background(Color.white.opacity(isHovering ? 0.07 : 0.03), in: .rect(cornerRadius: 6))
+            .padding(isScript ? 0 : 4)
+            .background(isScript ? Color.clear : Color.white.opacity(isHovering ? 0.07 : 0.03),
+                        in: .rect(cornerRadius: 6))
             .overlay(alignment: .topTrailing) {
                 if isHovering {
                     Button {
@@ -276,6 +283,10 @@ private struct BlockSegmentView: View {
                 }
             }
             .onHover { isHovering = $0 }
+            // Raise/lower scripts and tuck them against the previous term
+            // (cancels the line's 4 pt segment spacing).
+            .offset(y: segment.blockKind == .power ? -8 : (segment.blockKind == .subscriptScript ? 7 : 0))
+            .padding(.leading, isScript ? -4 : 0)
     }
 
     /// A slot renders its sub-equation; the AnyView breaks the recursive
@@ -332,11 +343,9 @@ private struct BlockSegmentView: View {
 
         case .power:
             slot(0, size: 10, minWidth: 18)
-                .offset(y: -8)
 
         case .subscriptScript:
             slot(0, size: 10, minWidth: 18)
-                .offset(y: 8)
 
         case .integral:
             HStack(spacing: 3) {
