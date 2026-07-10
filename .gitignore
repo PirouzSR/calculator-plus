@@ -1,0 +1,23 @@
+# Xcode
+build/
+build-shot/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Scratch
+*.icns.tmp
+/scripts/.icon-work/

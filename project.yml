@@ -1,0 +1,49 @@
+name: CalculatorPlus
+options:
+  bundleIdPrefix: com.pirouzruppert
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+targets:
+  CalculatorPlus:
+    type: application
+    platform: macOS
+    sources:
+      - Sources/CalculatorPlus
+    settings:
+      base:
+        PRODUCT_NAME: Calculator+
+        PRODUCT_BUNDLE_IDENTIFIER: com.pirouzruppert.CalculatorPlus
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Sources/CalculatorPlus/CalculatorPlus.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Sources/CalculatorPlus/Info.plist
+  CalculatorPlusTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests/CalculatorPlusTests
+      - Sources/CalculatorPlus/Engine
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pirouzruppert.CalculatorPlusTests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  CalculatorPlus:
+    build:
+      targets:
+        CalculatorPlus: all
+        CalculatorPlusTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - CalculatorPlusTests
