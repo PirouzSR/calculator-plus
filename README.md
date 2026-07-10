@@ -101,7 +101,7 @@ angle unit, `⌘Y` shows history, `⇧⌘C` copies the current result,
 Requirements: **macOS 26 (Tahoe)** and **Xcode 26**.
 
 ```bash
-git clone https://github.com/pirouzsr/calculator-plus.git
+git clone https://github.com/PirouzSR/calculator-plus.git
 cd calculator-plus
 open CalculatorPlus.xcodeproj   # ⌘R to run, ⌘U for tests
 ```

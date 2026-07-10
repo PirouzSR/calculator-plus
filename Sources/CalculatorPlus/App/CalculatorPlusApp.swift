@@ -64,7 +64,7 @@ struct AppCommands: Commands {
 
         CommandGroup(replacing: .help) {
             Link("Calculator+ on GitHub",
-                 destination: URL(string: "https://github.com/pirouzsr/calculator-plus")!)
+                 destination: URL(string: "https://github.com/PirouzSR/calculator-plus")!)
         }
     }
 }
