@@ -43,16 +43,24 @@ alternate functions with **2nd**.
 **Graph** — add any number of expressions in `x`. Free variables become
 **parameter sliders automatically** (type `a x^2 + b` and drag `a` and `b`).
 Two-finger scroll pans, pinch or ⌥-scroll zooms about the cursor, grid steps
-snap to 1-2-5, and curves break cleanly at asymptotes.
+snap to 1-2-5, and curves break cleanly at asymptotes. Toggle
+**Show intersections** to highlight roots, y-intercepts, and curve–curve
+crossings as labeled points (found numerically by sign-scan + bisection,
+so they work for any expression).
 
 **3D** — plot `z = f(x, y)` as a height-colored surface with orbit/zoom/pan
 camera, adjustable domain and mesh resolution, wireframe overlay, and
-built-in presets (ripple, saddle, Gaussian…).
+built-in presets (ripple, saddle, Gaussian…). Its **Show intersections**
+toggle traces the x = 0 and y = 0 cross-sections in white and the z = 0
+level set (marching squares) in orange, right on the surface.
 
-**Solver** — compose equations in lightweight LaTeX with clickable building
-blocks (fractions, roots, integrals, sums, limits, matrices…) and send them
-to the **Wolfram|Alpha Full Results API** for symbolic solutions, steps, and
-plots. Add your free App ID in *Settings → Solver* (2,000 queries/month at
+**Solver** — build equations **visually**: fractions, roots, powers,
+integrals, sums, limits, and matrices are real structured blocks with
+typeable slots, laid out like textbook math (a raw LaTeX/text mode is one
+click away, and the pane always shows exactly what will be sent). Queries go
+to the **Wolfram|Alpha Full Results API**, and results come back as
+typeset math rendered dark-on-dark to match the app. Add your free App ID
+in *Settings → Solver* (2,000 queries/month at
 [developer.wolframalpha.com](https://developer.wolframalpha.com)).
 
 ![Solver mode](docs/images/solver.png)
@@ -78,8 +86,9 @@ supports:
 
 Everything is typeable: digits and operators as-is, `⏎`/`=` to evaluate,
 `⎋` to clear, `⌫` to delete (function names delete atomically), `p` for π.
-`⌘1`–`⌘5` switch modes, `⇧⌘R` toggles Rad/Deg, `⌘Y` shows history,
-`⇧⌘C` copies the current result, `⌥⌘V` pastes an expression.
+`⌘1`–`⌘5` switch modes, `⇧⌘R` (or the Deg/Rad toolbar button) toggles the
+angle unit, `⌘Y` shows history, `⇧⌘C` copies the current result,
+`⌥⌘V` pastes an expression.
 
 ## Building
 

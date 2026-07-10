@@ -96,7 +96,7 @@ struct SettingsView: View {
                 .formStyle(.grouped)
             }
 
-            Tab("Solver", systemImage: "wand.and.stars") {
+            Tab("Solver", image: "WolframSpikey") {
                 Form {
                     Section {
                         TextField("Wolfram|Alpha App ID", text: $wolframAppID)

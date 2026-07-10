@@ -74,13 +74,22 @@ enum WolframError: Error, LocalizedError {
 }
 
 enum WolframClient {
+    /// Card background the pod images are rendered against (hex, no #).
+    static let podBackgroundHex = "1C1C22"
+
     static func query(_ input: String, appID: String) async throws -> [WolframPod] {
         var components = URLComponents(string: "https://api.wolframalpha.com/v2/query")!
         components.queryItems = [
             URLQueryItem(name: "appid", value: appID),
             URLQueryItem(name: "input", value: input),
             URLQueryItem(name: "output", value: "json"),
-            URLQueryItem(name: "format", value: "plaintext,image"),
+            URLQueryItem(name: "format", value: "image,plaintext"),
+            // Typeset images on our card color so results read like math,
+            // not plaintext soup.
+            URLQueryItem(name: "background", value: podBackgroundHex),
+            URLQueryItem(name: "foreground", value: "white"),
+            URLQueryItem(name: "fontsize", value: "16"),
+            URLQueryItem(name: "width", value: "620"),
         ]
         let data: Data
         do {
@@ -116,28 +125,201 @@ enum WolframClient {
     }
 }
 
-// MARK: - Solver model
+// MARK: - Visual equation model
 
-/// A LaTeX building block the palette can insert. `☐` marks placeholders.
-struct LatexBlock: Identifiable {
-    let symbol: String
-    let name: String
-    let snippet: String
-    var id: String { name }
+/// Structured math blocks the visual builder can insert.
+enum MathBlockKind: String, Codable, CaseIterable, Identifiable {
+    case fraction, sqrt, nthRoot, power, subscriptScript
+    case integral, sum, product, derivative, limit, matrix2x2
+
+    var id: String { rawValue }
+
+    var symbol: String {
+        switch self {
+        case .fraction: return "a⁄b"
+        case .sqrt: return "√"
+        case .nthRoot: return "ⁿ√"
+        case .power: return "xⁿ"
+        case .subscriptScript: return "xₙ"
+        case .integral: return "∫"
+        case .sum: return "∑"
+        case .product: return "∏"
+        case .derivative: return "d⁄dx"
+        case .limit: return "lim"
+        case .matrix2x2: return "(⠿)"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .fraction: return "Fraction"
+        case .sqrt: return "Square root"
+        case .nthRoot: return "nth root"
+        case .power: return "Power"
+        case .subscriptScript: return "Subscript"
+        case .integral: return "Definite integral"
+        case .sum: return "Sum"
+        case .product: return "Product"
+        case .derivative: return "Derivative"
+        case .limit: return "Limit"
+        case .matrix2x2: return "Matrix 2×2"
+        }
+    }
+
+    /// Placeholder hints, one per slot.
+    var slotHints: [String] {
+        switch self {
+        case .fraction: return ["a", "b"]
+        case .sqrt: return ["x"]
+        case .nthRoot: return ["n", "x"]
+        case .power: return ["n"]
+        case .subscriptScript: return ["n"]
+        case .integral: return ["a", "b", "f(x)", "x"]
+        case .sum: return ["n", "1", "N", "aₙ"]
+        case .product: return ["n", "1", "N", "aₙ"]
+        case .derivative: return ["x", "f(x)"]
+        case .limit: return ["x", "a", "f(x)"]
+        case .matrix2x2: return ["a", "b", "c", "d"]
+        }
+    }
+
+    /// LaTeX snippet used when the editor is in Text mode.
+    var latexSnippet: String {
+        switch self {
+        case .fraction: return "\\frac{☐}{☐}"
+        case .sqrt: return "\\sqrt{☐}"
+        case .nthRoot: return "\\sqrt[☐]{☐}"
+        case .power: return "^{☐}"
+        case .subscriptScript: return "_{☐}"
+        case .integral: return "\\int_{☐}^{☐} ☐ \\,dx"
+        case .sum: return "\\sum_{n=1}^{☐} ☐"
+        case .product: return "\\prod_{n=1}^{☐} ☐"
+        case .derivative: return "\\frac{d}{dx} ☐"
+        case .limit: return "\\lim_{x \\to ☐} ☐"
+        case .matrix2x2: return "\\begin{pmatrix} ☐ & ☐ \\\\ ☐ & ☐ \\end{pmatrix}"
+        }
+    }
+
+    /// Wolfram-language rendering of a filled block.
+    func wolframText(slots: [String]) -> String {
+        func slot(_ index: Int) -> String {
+            let value = slots.indices.contains(index) ? slots[index] : ""
+            return value.trimmingCharacters(in: .whitespaces)
+        }
+        switch self {
+        case .fraction: return "(\(slot(0)))/(\(slot(1)))"
+        case .sqrt: return "sqrt(\(slot(0)))"
+        case .nthRoot: return "(\(slot(1)))^(1/(\(slot(0))))"
+        case .power: return "^(\(slot(0)))"
+        case .subscriptScript: return "_\(slot(0))"
+        case .integral: return "integral_(\(slot(0)))^(\(slot(1))) (\(slot(2))) d\(slot(3))"
+        case .sum: return "sum_(\(slot(0))=\(slot(1)))^(\(slot(2))) (\(slot(3)))"
+        case .product: return "product_(\(slot(0))=\(slot(1)))^(\(slot(2))) (\(slot(3)))"
+        case .derivative: return "d/d\(slot(0)) (\(slot(1)))"
+        case .limit: return "limit of (\(slot(2))) as \(slot(0)) -> \(slot(1))"
+        case .matrix2x2: return "{{\(slot(0)), \(slot(1))}, {\(slot(2)), \(slot(3))}}"
+        }
+    }
 }
+
+/// One element of the visual equation: free text or a structured block.
+struct MathSegment: Identifiable, Codable, Equatable {
+    enum Kind: Codable, Equatable {
+        case text(String)
+        case block(MathBlockKind, slots: [String])
+    }
+
+    var id = UUID()
+    var kind: Kind
+
+    static func text(_ value: String) -> MathSegment { MathSegment(kind: .text(value)) }
+    static func block(_ kind: MathBlockKind) -> MathSegment {
+        MathSegment(kind: .block(kind, slots: Array(repeating: "", count: kind.slotHints.count)))
+    }
+
+    var textValue: String {
+        get { if case .text(let value) = kind { return value }; return "" }
+        set { if case .text = kind { kind = .text(newValue) } }
+    }
+
+    var blockKind: MathBlockKind? {
+        if case .block(let kind, _) = kind { return kind }
+        return nil
+    }
+
+    subscript(slot index: Int) -> String {
+        get {
+            if case .block(_, let slots) = kind, slots.indices.contains(index) { return slots[index] }
+            return ""
+        }
+        set {
+            if case .block(let blockKind, var slots) = kind, slots.indices.contains(index) {
+                slots[index] = newValue
+                kind = .block(blockKind, slots: slots)
+            }
+        }
+    }
+
+    var wolframText: String {
+        switch kind {
+        case .text(let value): return value
+        case .block(let kind, let slots): return kind.wolframText(slots: slots)
+        }
+    }
+
+    var hasEmptySlots: Bool {
+        if case .block(_, let slots) = kind {
+            return slots.contains { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        }
+        return false
+    }
+}
+
+// MARK: - Solver model
 
 @MainActor @Observable
 final class SolverModel {
+    enum EditorMode: String, CaseIterable {
+        case visual = "Builder"
+        case text = "Text"
+    }
+
+    var editorMode: EditorMode {
+        didSet { UserDefaults.standard.set(editorMode.rawValue, forKey: "solverEditorMode") }
+    }
+
+    /// Visual builder content.
+    var segments: [MathSegment] {
+        didSet { persistSegments() }
+    }
+
+    /// Raw text/LaTeX content (Text mode).
     var input: String {
         didSet { UserDefaults.standard.set(input, forKey: "solverInput") }
     }
+
     var pods: [WolframPod] = []
     var isLoading = false
     var errorMessage: String?
+    /// The query the current `pods` answer, shown above results.
+    var solvedQuery: String?
     private var activeTask: Task<Void, Never>?
+
+    /// Plain symbol inserts (not structured blocks).
+    static let symbols: [(symbol: String, insert: String)] = [
+        ("π", "π"), ("θ", "θ"), ("∞", "∞"), ("±", "±"),
+        ("≤", "≤"), ("≥", "≥"), ("≠", "≠"), ("→", "->"),
+    ]
 
     init() {
         input = UserDefaults.standard.string(forKey: "solverInput") ?? "solve x^2 - 5x + 6 = 0"
+        editorMode = EditorMode(rawValue: UserDefaults.standard.string(forKey: "solverEditorMode") ?? "") ?? .visual
+        if let data = UserDefaults.standard.data(forKey: "solverSegments"),
+           let stored = try? JSONDecoder().decode([MathSegment].self, from: data), !stored.isEmpty {
+            segments = stored
+        } else {
+            segments = [.text("solve x^2 - 5x + 6 = 0")]
+        }
     }
 
     var appID: String {
@@ -145,46 +327,66 @@ final class SolverModel {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
-    static let blocks: [LatexBlock] = [
-        LatexBlock(symbol: "a⁄b", name: "Fraction", snippet: "\\frac{☐}{☐}"),
-        LatexBlock(symbol: "√", name: "Square root", snippet: "\\sqrt{☐}"),
-        LatexBlock(symbol: "ⁿ√", name: "nth root", snippet: "\\sqrt[☐]{☐}"),
-        LatexBlock(symbol: "xⁿ", name: "Power", snippet: "^{☐}"),
-        LatexBlock(symbol: "xₙ", name: "Subscript", snippet: "_{☐}"),
-        LatexBlock(symbol: "∫", name: "Integral", snippet: "\\int_{☐}^{☐} ☐ \\,dx"),
-        LatexBlock(symbol: "∑", name: "Sum", snippet: "\\sum_{n=1}^{☐} ☐"),
-        LatexBlock(symbol: "∏", name: "Product", snippet: "\\prod_{n=1}^{☐} ☐"),
-        LatexBlock(symbol: "d⁄dx", name: "Derivative", snippet: "\\frac{d}{dx} ☐"),
-        LatexBlock(symbol: "lim", name: "Limit", snippet: "\\lim_{x \\to ☐} ☐"),
-        LatexBlock(symbol: "(⠿)", name: "Matrix 2×2", snippet: "\\begin{pmatrix} ☐ & ☐ \\\\ ☐ & ☐ \\end{pmatrix}"),
-        LatexBlock(symbol: "π", name: "Pi", snippet: "\\pi"),
-        LatexBlock(symbol: "θ", name: "Theta", snippet: "\\theta"),
-        LatexBlock(symbol: "∞", name: "Infinity", snippet: "\\infty"),
-        LatexBlock(symbol: "±", name: "Plus-minus", snippet: "\\pm"),
-        LatexBlock(symbol: "≤", name: "Less or equal", snippet: "\\le"),
-        LatexBlock(symbol: "≥", name: "Greater or equal", snippet: "\\ge"),
-        LatexBlock(symbol: "≠", name: "Not equal", snippet: "\\ne"),
-    ]
+    // MARK: Visual editing
 
-    /// Insert a building block at the caret (or append when no selection).
-    func insert(_ block: LatexBlock, selection: inout TextSelection?) {
-        let snippet = block.snippet
-        if let sel = selection, case .selection(let range) = sel.indices {
-            input.replaceSubrange(range, with: snippet)
-            // Place the caret at the first placeholder so typing fills it.
-            if let placeholder = input.range(of: "☐", range: range.lowerBound..<input.endIndex) {
-                selection = TextSelection(range: placeholder)
-            }
+    func addBlock(_ kind: MathBlockKind) {
+        // Drop a trailing empty text segment so blocks sit next to the text.
+        if let last = segments.last, last.blockKind == nil,
+           last.textValue.isEmpty, segments.count > 1 {
+            segments.removeLast()
+        }
+        segments.append(.block(kind))
+        segments.append(.text(""))
+    }
+
+    func insertSymbol(_ text: String) {
+        if editorMode == .text {
+            input += text
+            return
+        }
+        if let index = segments.lastIndex(where: { $0.blockKind == nil }) {
+            segments[index].textValue += text
         } else {
-            if !input.isEmpty, !input.hasSuffix(" ") { input += " " }
-            input += snippet
+            segments.append(.text(text))
         }
     }
 
+    func removeSegment(_ id: MathSegment.ID) {
+        segments.removeAll { $0.id == id }
+        if segments.isEmpty { segments = [.text("")] }
+    }
+
+    func clearEquation() {
+        if editorMode == .visual {
+            segments = [.text("")]
+        } else {
+            input = ""
+        }
+    }
+
+    /// The query string sent to Wolfram|Alpha for the active editor mode.
+    var queryText: String {
+        switch editorMode {
+        case .visual:
+            return segments.map(\.wolframText)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+                .trimmingCharacters(in: .whitespaces)
+        case .text:
+            return input.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    // MARK: Solving
+
     func solve() {
-        let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = queryText
         guard !query.isEmpty else { return }
-        guard !query.contains("☐") else {
+        if editorMode == .visual, segments.contains(where: \.hasEmptySlots) {
+            errorMessage = "Fill in every field of the building blocks before solving."
+            return
+        }
+        if editorMode == .text, query.contains("☐") {
             errorMessage = "Fill in the placeholders (☐) before solving."
             return
         }
@@ -202,9 +404,11 @@ final class SolverModel {
                 let pods = try await WolframClient.query(query, appID: appID)
                 guard !Task.isCancelled else { return }
                 self.pods = pods
+                self.solvedQuery = query
             } catch {
                 guard !Task.isCancelled else { return }
                 self.pods = []
+                self.solvedQuery = nil
                 self.errorMessage = (error as? WolframError)?.errorDescription ?? error.localizedDescription
             }
             self.isLoading = false
@@ -214,7 +418,13 @@ final class SolverModel {
     /// Fallback: open the query on wolframalpha.com.
     var websiteURL: URL? {
         var components = URLComponents(string: "https://www.wolframalpha.com/input")
-        components?.queryItems = [URLQueryItem(name: "i", value: input)]
+        components?.queryItems = [URLQueryItem(name: "i", value: queryText)]
         return components?.url
+    }
+
+    private func persistSegments() {
+        if let data = try? JSONEncoder().encode(segments) {
+            UserDefaults.standard.set(data, forKey: "solverSegments")
+        }
     }
 }

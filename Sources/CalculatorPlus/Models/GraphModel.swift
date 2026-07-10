@@ -78,6 +78,9 @@ final class GraphModel {
     var viewport: Viewport {
         didSet { persist() }
     }
+    var showsIntersections: Bool {
+        didSet { UserDefaults.standard.set(showsIntersections, forKey: "graphShowsIntersections") }
+    }
 
     private var parseCache: [String: Result<Expr, MathError>] = [:]
 
@@ -102,6 +105,7 @@ final class GraphModel {
         } else {
             viewport = Viewport()
         }
+        showsIntersections = defaults.bool(forKey: "graphShowsIntersections")
     }
 
     // MARK: - Expressions

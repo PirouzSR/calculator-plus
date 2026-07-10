@@ -22,10 +22,13 @@ struct Graph2DView: View {
             let curves = visibleCurves()
             let variables = model.evaluationVariables
 
+            let showsIntersections = model.showsIntersections
+
             ZStack(alignment: .topTrailing) {
                 Canvas(opaque: true, rendersAsynchronously: false) { context, canvasSize in
                     GraphRenderer.draw(context: &context, size: canvasSize,
-                                       viewport: viewport, curves: curves, variables: variables)
+                                       viewport: viewport, curves: curves, variables: variables,
+                                       showsIntersections: showsIntersections)
                 }
                 .accessibilityLabel("Graph canvas")
 
@@ -37,7 +40,7 @@ struct Graph2DView: View {
                     onHover: { location in hoverLocation = location }
                 )
 
-                // Floating zoom controls.
+                // Floating zoom + intersection controls.
                 VStack(spacing: 8) {
                     zoomButton("plus") {
                         model.viewport.zoom(by: 1.5, anchor: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
@@ -46,6 +49,19 @@ struct Graph2DView: View {
                         model.viewport.zoom(by: 1 / 1.5, anchor: CGPoint(x: size.width / 2, y: size.height / 2), in: size)
                     }
                     zoomButton("house") { model.resetViewport() }
+
+                    Button {
+                        model.showsIntersections.toggle()
+                    } label: {
+                        Image(systemName: "smallcircle.filled.circle")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(model.showsIntersections ? Theme.operatorOrange : .primary)
+                            .frame(width: 30, height: 30)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .help(model.showsIntersections ? "Hide intersections" : "Show intersections (roots, intercepts, curve crossings)")
                 }
                 .padding(12)
 
@@ -91,13 +107,55 @@ struct Graph2DView: View {
 enum GraphRenderer {
     static func draw(context: inout GraphicsContext, size: CGSize,
                      viewport: Viewport, curves: [(expr: Expr, color: Color)],
-                     variables: [String: Double]) {
+                     variables: [String: Double], showsIntersections: Bool = false) {
         context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.canvasBackground))
         drawGrid(context: &context, size: size, viewport: viewport)
         for curve in curves {
             drawCurve(context: &context, size: size, viewport: viewport,
                       expr: curve.expr, color: curve.color, variables: variables)
         }
+        if showsIntersections {
+            drawMarkers(context: &context, size: size, viewport: viewport,
+                        curves: curves, variables: variables)
+        }
+    }
+
+    private static func drawMarkers(context: inout GraphicsContext, size: CGSize,
+                                    viewport: Viewport, curves: [(expr: Expr, color: Color)],
+                                    variables: [String: Double]) {
+        let markers = PointsOfInterest.find(curves: curves.map(\.expr),
+                                            xRange: viewport.xRange(width: size.width),
+                                            variables: variables)
+        let yRange = viewport.yRange(height: size.height)
+        let visible = markers.filter { yRange.contains($0.y) }
+        let showLabels = visible.count <= 8
+        let labelFont = Font.system(size: 10).monospacedDigit()
+
+        for marker in visible {
+            let point = viewport.toScreen((marker.x, marker.y), in: size)
+            let ringColor: Color
+            switch marker.kind {
+            case .root(let curve), .yIntercept(let curve):
+                ringColor = curves.indices.contains(curve) ? curves[curve].color : .white
+            case .intersection:
+                ringColor = .white
+            }
+            let dot = Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8))
+            context.fill(dot, with: .color(Theme.canvasBackground))
+            context.stroke(dot, with: .color(ringColor), lineWidth: 2.5)
+
+            if showLabels {
+                let label = "(\(shortCoordinate(marker.x)), \(shortCoordinate(marker.y)))"
+                context.draw(Text(label).font(labelFont).foregroundStyle(.white.opacity(0.75)),
+                             at: CGPoint(x: point.x + 8, y: point.y - 10), anchor: .leading)
+            }
+        }
+    }
+
+    private static func shortCoordinate(_ value: Double) -> String {
+        // Snap near-integers so bisection results read cleanly.
+        let snapped = abs(value - value.rounded()) < 1e-7 ? value.rounded() : value
+        return ResultFormatter.pretty(snapped, options: .init(maxSignificantDigits: 4, usesGrouping: false))
     }
 
     /// Grid step of the form {1, 2, 5}×10ⁿ giving roughly `target` points spacing.

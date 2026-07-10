@@ -49,39 +49,65 @@ context.move(to: CGPoint(x: size / 2, y: 0)); context.addLine(to: CGPoint(x: siz
 context.move(to: CGPoint(x: 0, y: size / 2)); context.addLine(to: CGPoint(x: size, y: size / 2))
 context.strokePath()
 
-func curvePath(_ f: (Double) -> Double) -> CGMutablePath {
-    let path = CGMutablePath()
-    var first = true
-    for px in stride(from: 0.0, through: size, by: 4) {
-        let x = (px / size - 0.5) * 4 * .pi          // x ∈ [-2π, 2π]
-        let y = f(x)
-        let py = size / 2 + y / 3.2 * (size / 2)
-        if first { path.move(to: CGPoint(x: px, y: py)); first = false }
-        else { path.addLine(to: CGPoint(x: px, y: py)) }
-    }
-    return path
+// Oscilloscope-style sine wave rushing toward the viewer: it recedes to a
+// vanishing point in the back and grows in amplitude, thickness, and glow
+// as it approaches the front, where the "+" badge leads the trail.
+let orange = CGColor(red: 1.0, green: 0.62, blue: 0.04, alpha: 1)
+let vanishingPoint = CGPoint(x: size * 0.24, y: size * 0.72)
+let frontPoint = CGPoint(x: size * 0.66, y: size * 0.40)
+let direction = CGPoint(x: frontPoint.x - vanishingPoint.x, y: frontPoint.y - vanishingPoint.y)
+let directionLength = (direction.x * direction.x + direction.y * direction.y).squareRoot()
+let perpendicular = CGPoint(x: -direction.y / directionLength, y: direction.x / directionLength)
+
+func wavePoint(_ t: Double) -> CGPoint {
+    let along = pow(t, 1.15)
+    let amplitude = size * 0.15 * pow(t, 1.5)
+    // 3 full cycles ending at sin = 0, so the wave finishes on its center
+    // line and hands off cleanly to the badge.
+    let offset = sin(t * 6 * .pi) * amplitude
+    return CGPoint(x: vanishingPoint.x + direction.x * along + perpendicular.x * offset,
+                   y: vanishingPoint.y + direction.y * along + perpendicular.y * offset)
 }
 
-// Secondary curve: Desmos blue parabola.
-context.setStrokeColor(CGColor(red: 0.28, green: 0.56, blue: 0.85, alpha: 0.85))
-context.setLineWidth(26)
-context.setLineCap(.round)
-context.addPath(curvePath { x in x * x / 14 - 2.2 })
+// Faint perspective rays hint at depth behind the wave.
+context.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.05))
+context.setLineWidth(3)
+for angle in stride(from: -0.9, through: 0.9, by: 0.3) {
+    context.move(to: vanishingPoint)
+    context.addLine(to: CGPoint(x: vanishingPoint.x + cos(angle) * size * 1.3,
+                                y: vanishingPoint.y + sin(angle) * size * 1.3))
+}
 context.strokePath()
 
-// Hero curve: Calculator-orange damped sine with a soft glow.
-let orange = CGColor(red: 1.0, green: 0.62, blue: 0.04, alpha: 1)
-context.setShadow(offset: .zero, blur: 46,
-                  color: CGColor(red: 1.0, green: 0.62, blue: 0.04, alpha: 0.75))
-context.setStrokeColor(orange)
-context.setLineWidth(44)
-context.addPath(curvePath { x in 2.1 * sin(x) * exp(-abs(x) / 9) })
-context.strokePath()
+// Draw the wave as short segments with depth-scaled width, opacity, and glow.
+context.setLineCap(.round)
+let steps = 320
+var previous = wavePoint(0)
+for i in 1...steps {
+    let t = Double(i) / Double(steps)
+    let point = wavePoint(t)
+    let width = 5 + 46 * pow(t, 1.6)
+    let alpha = 0.22 + 0.78 * t
+    context.setShadow(offset: .zero, blur: 14 + 34 * t,
+                      color: CGColor(red: 1.0, green: 0.62, blue: 0.04, alpha: 0.55 * t + 0.1))
+    context.setStrokeColor(CGColor(red: 1.0, green: 0.62, blue: 0.04, alpha: alpha))
+    context.setLineWidth(width)
+    context.move(to: previous)
+    context.addLine(to: point)
+    context.strokePath()
+    previous = point
+}
 context.setShadow(offset: .zero, blur: 0, color: nil)
 
-// "+" badge, bottom right.
-let badgeCenter = CGPoint(x: size * 0.80, y: size * 0.22)
+// "+" badge leading the trail, just past the wave's front end.
+let waveEnd = wavePoint(1)
+let nearEnd = wavePoint(0.97)
+let tangentLength = max(hypot(waveEnd.x - nearEnd.x, waveEnd.y - nearEnd.y), 0.001)
+let tangent = CGPoint(x: (waveEnd.x - nearEnd.x) / tangentLength,
+                      y: (waveEnd.y - nearEnd.y) / tangentLength)
 let badgeRadius = size * 0.115
+let badgeCenter = CGPoint(x: waveEnd.x + tangent.x * badgeRadius * 1.15,
+                          y: waveEnd.y + tangent.y * badgeRadius * 1.15)
 context.setFillColor(orange)
 context.setShadow(offset: .zero, blur: 30, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.5))
 context.fillEllipse(in: CGRect(x: badgeCenter.x - badgeRadius, y: badgeCenter.y - badgeRadius,

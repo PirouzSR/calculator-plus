@@ -160,3 +160,41 @@ struct FormatterTests {
         }
     }
 }
+
+@Suite("Points of interest")
+struct PointsOfInterestTests {
+    @Test func rootsAndIntercepts() throws {
+        let parabola = try Parser.parse("x^2 - 4")
+        let markers = PointsOfInterest.find(curves: [parabola], xRange: -5...5, variables: [:])
+        let roots = markers.filter { if case .root = $0.kind { return true }; return false }
+        #expect(roots.count == 2)
+        #expect(roots.contains { abs($0.x - 2) < 1e-6 })
+        #expect(roots.contains { abs($0.x + 2) < 1e-6 })
+        let intercepts = markers.filter { if case .yIntercept = $0.kind { return true }; return false }
+        #expect(intercepts.count == 1)
+        #expect(abs(intercepts[0].y + 4) < 1e-9)
+    }
+
+    @Test func curveIntersections() throws {
+        let line = try Parser.parse("x")
+        let curve = try Parser.parse("x^2")
+        let markers = PointsOfInterest.find(curves: [line, curve], xRange: -3...3, variables: [:])
+        let crossings = markers.filter { if case .intersection = $0.kind { return true }; return false }
+        // x = x² at x = 0 and x = 1 (x = 0 dedupes against the shared root marker).
+        #expect(crossings.contains { abs($0.x - 1) < 1e-6 && abs($0.y - 1) < 1e-6 })
+    }
+
+    @Test func asymptotesAreNotRoots() throws {
+        let tangent = try Parser.parse("tan(x)")
+        let markers = PointsOfInterest.find(curves: [tangent], xRange: 1...2, variables: [:])
+        // tan crosses ±∞ at π/2 ≈ 1.5708 — must not be reported as a root.
+        let roots = markers.filter { if case .root = $0.kind { return true }; return false }
+        #expect(roots.isEmpty)
+    }
+
+    @Test func slidersAffectRoots() throws {
+        let curve = try Parser.parse("x - a")
+        let markers = PointsOfInterest.find(curves: [curve], xRange: -10...10, variables: ["a": 3])
+        #expect(markers.contains { if case .root = $0.kind { return abs($0.x - 3) < 1e-6 }; return false })
+    }
+}

@@ -2,7 +2,6 @@ import SwiftUI
 
 struct RootView: View {
     @Bindable var app: AppModel
-    @State private var showHistory = false
 
     var body: some View {
         content
@@ -39,8 +38,11 @@ struct RootView: View {
         ToolbarItem(placement: .principal) {
             Picker("Mode", selection: $app.mode) {
                 ForEach(AppModel.Mode.allCases) { mode in
-                    Label(mode.title, systemImage: mode.systemImage)
-                        .tag(mode)
+                    if mode == .solver {
+                        Label(mode.title, image: "WolframSpikey").tag(mode)
+                    } else {
+                        Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                    }
                 }
             }
             .pickerStyle(.segmented)
@@ -50,15 +52,13 @@ struct RootView: View {
         if app.mode == .basic || app.mode == .scientific {
             ToolbarItem(placement: .automatic) {
                 Button {
-                    showHistory.toggle()
+                    app.calculator.angleMode = app.calculator.angleMode == .degrees ? .radians : .degrees
                 } label: {
-                    Image(systemName: "clock.arrow.circlepath")
+                    Text(app.calculator.angleMode.rawValue)
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 34)
                 }
-                .help("History (⌘Y)")
-                .keyboardShortcut("y", modifiers: .command)
-                .popover(isPresented: $showHistory, arrowEdge: .bottom) {
-                    HistoryView(model: app.calculator)
-                }
+                .help("Switch to \(app.calculator.angleMode == .degrees ? "radians" : "degrees") (⇧⌘R)")
             }
         }
     }

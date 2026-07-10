@@ -90,15 +90,33 @@ Sources/CalculatorPlus/
 
 ### Solver decisions
 
-- Input is intentionally plain-text pseudo-LaTeX: Wolfram|Alpha parses
-  `\frac{1}{2}`, `\int`, `\sqrt{…}` etc. natively, so no local LaTeX engine
-  is needed. Building blocks insert snippets with `☐` placeholders at the
-  caret via `TextSelection`.
-- The Full Results API (`output=json&format=plaintext,image`) returns pods
-  rendered as glass cards: plaintext where available, pod images otherwise.
+- The primary editor is a **visual equation builder**: the equation is a
+  sequence of segments — free-text runs and structured blocks (fraction,
+  roots, powers, ∫/∑/∏ with bound slots, d/dx, lim, 2×2 matrix) rendered as
+  real math layouts with typeable slot fields. Segments serialize to
+  Wolfram-language text (`integral_(a)^(b) (f) dx`, `(p)/(q)`, `{{a,b},{c,d}}`),
+  which Wolfram|Alpha parses far more reliably than raw LaTeX; the pane
+  always previews the exact query. A Text mode remains for LaTeX or natural
+  language ("solve …", "integrate …").
+- Results use the Full Results API with `format=image,plaintext` **plus
+  `background`/`foreground` parameters matched to the card color**, so pods
+  arrive as typeset math that blends into the dark UI instead of plaintext
+  walls. The first pods show expanded; later pods collapse behind
+  disclosure cards.
 - The App ID lives in `UserDefaults` (Settings → Solver) and never leaves the
   machine except in the API request itself. The app sandbox grants
   `network.client` only.
+
+### Intersections
+
+Both graph modes expose a "show intersections" toggle. In 2D,
+`PointsOfInterest` scans each visible curve (and each pair) for sign
+changes and refines them by bisection; a residual check rejects asymptote
+crossings (tan's ±∞ jumps are not roots). Markers render as ringed points
+with coordinates when few enough to label. In 3D, the mesh's sample grid is
+reused: the x = 0 / y = 0 cross-sections come from linear interpolation
+across the zero cell, and the z = 0 contour from marching squares; both are
+drawn as unlit line geometry floated just above the surface.
 
 ## Testing
 

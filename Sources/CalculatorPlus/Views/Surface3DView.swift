@@ -5,6 +5,7 @@ import SceneKit
 struct Surface3DView: View {
     @Bindable var model: SurfaceModel
     @State private var mesh: SurfaceMesh?
+    @State private var lines: SurfaceLines?
     @State private var meshRevision = 0
 
     private static let presets: [(name: String, expression: String)] = [
@@ -21,16 +22,17 @@ struct Surface3DView: View {
             controls
                 .frame(width: 300)
             Divider()
-            SurfaceSceneView(mesh: mesh, meshRevision: meshRevision,
+            SurfaceSceneView(mesh: mesh, lines: lines, meshRevision: meshRevision,
                              domain: model.domain, wireframe: model.wireframe)
                 .background(Theme.canvasBackground)
         }
-        .task(id: "\(model.text)|\(model.domain)|\(Int(model.resolution))") {
+        .task(id: "\(model.text)|\(model.domain)|\(Int(model.resolution))|\(model.showsIntersections)") {
             // Debounce rebuilds while the user types or drags sliders.
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             if let built = model.buildMesh() {
                 mesh = built
+                lines = model.showsIntersections ? model.intersectionLines(for: built) : nil
                 meshRevision += 1
             }
         }
@@ -96,6 +98,11 @@ struct Surface3DView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
+            Toggle("Show intersections", isOn: $model.showsIntersections)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .help("Highlight the x = 0 and y = 0 cross-sections (white) and the z = 0 contour (orange)")
+
             Spacer()
 
             Text("Drag to orbit · scroll to zoom\n⌥-drag to roll · ⌘-drag to pan")
@@ -110,12 +117,14 @@ struct Surface3DView: View {
 /// changes, preserving the user's camera.
 struct SurfaceSceneView: NSViewRepresentable {
     let mesh: SurfaceMesh?
+    let lines: SurfaceLines?
     let meshRevision: Int
     let domain: Double
     let wireframe: Bool
 
     final class Coordinator {
         var surfaceNode: SCNNode?
+        var linesNode: SCNNode?
         var axesNode: SCNNode?
         var lastRevision = -1
         var lastDomain: Double = -1
@@ -165,10 +174,50 @@ struct SurfaceSceneView: NSViewRepresentable {
             let node = SCNNode(geometry: Self.makeGeometry(from: mesh))
             scene.rootNode.addChildNode(node)
             coordinator.surfaceNode = node
+
+            coordinator.linesNode?.removeFromParentNode()
+            coordinator.linesNode = nil
+            if let lines, !lines.isEmpty {
+                let linesNode = Self.makeLinesNode(from: lines)
+                scene.rootNode.addChildNode(linesNode)
+                coordinator.linesNode = linesNode
+            }
             coordinator.lastRevision = meshRevision
         }
 
         view.debugOptions = wireframe ? [.showWireframe] : []
+    }
+
+    /// Bright unlit polylines: coordinate-plane cross-sections in white,
+    /// the z = 0 contour in Calculator-orange.
+    private static func makeLinesNode(from lines: SurfaceLines) -> SCNNode {
+        let root = SCNNode()
+
+        func lineGeometry(points: [SIMD3<Float>], indices: [UInt32], color: NSColor) -> SCNGeometry? {
+            guard !indices.isEmpty else { return nil }
+            let vertices = points.map { SCNVector3($0.x, $0.y, $0.z) }
+            let source = SCNGeometrySource(vertices: vertices)
+            let element = SCNGeometryElement(indices: indices, primitiveType: .line)
+            let geometry = SCNGeometry(sources: [source], elements: [element])
+            let material = SCNMaterial()
+            material.lightingModel = .constant
+            material.diffuse.contents = color
+            material.emission.contents = color
+            geometry.materials = [material]
+            return geometry
+        }
+
+        if let cross = lineGeometry(points: lines.crossSectionPoints,
+                                    indices: lines.crossSectionIndices,
+                                    color: NSColor(white: 0.95, alpha: 1)) {
+            root.addChildNode(SCNNode(geometry: cross))
+        }
+        if let contour = lineGeometry(points: lines.contourPoints,
+                                      indices: lines.contourIndices,
+                                      color: NSColor(red: 1.0, green: 0.62, blue: 0.04, alpha: 1)) {
+            root.addChildNode(SCNNode(geometry: contour))
+        }
+        return root
     }
 
     private static func makeGeometry(from mesh: SurfaceMesh) -> SCNGeometry {

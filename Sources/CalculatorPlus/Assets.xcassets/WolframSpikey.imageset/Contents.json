@@ -1,0 +1,14 @@
+{
+  "images" : [
+    { "filename" : "spikey_16.png", "idiom" : "universal", "scale" : "1x" },
+    { "filename" : "spikey_32.png", "idiom" : "universal", "scale" : "2x" },
+    { "idiom" : "universal", "scale" : "3x" }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  },
+  "properties" : {
+    "template-rendering-intent" : "template"
+  }
+}

@@ -11,6 +11,7 @@
 		1B9FB9AADA7E6D2AF1E96B1B /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A22128BC2D1C4C07CDC5C1A8 /* HistoryView.swift */; };
 		1CBDF25DC5FEB78485144120 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59E3E85CDDA491281ADF0042 /* AppModel.swift */; };
 		334045FF970702C8D8CC583B /* Evaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2215CBE1349C48EA08306E86 /* Evaluator.swift */; };
+		40DD0F2C89137234F90B9117 /* PointsOfInterest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B006A2746AE5F54DE9D564 /* PointsOfInterest.swift */; };
 		594BEDD5096C1CAFCB0BFE73 /* ResultFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8670EB2A96C16AF525CFB4E7 /* ResultFormatter.swift */; };
 		5E146D7B451D4ECEDFE7BADE /* ExpressionSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B68CC0EDBB9FAB688C33D7F5 /* ExpressionSidebar.swift */; };
 		6004C930622882855AAC72D3 /* Parser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C081FE752EFBE04131F33CCB /* Parser.swift */; };
@@ -28,6 +29,7 @@
 		BB64D09B2A703DDF23ACCE83 /* Lexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5096A107091CDADBEB62E0E7 /* Lexer.swift */; };
 		C273B80809458ABCE480789D /* ScreenshotSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A64D73C0E6C61B6616629EA7 /* ScreenshotSupport.swift */; };
 		CE1CA42CC80C8130DD42F486 /* Lexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5096A107091CDADBEB62E0E7 /* Lexer.swift */; };
+		D040A82FCB8DF0280CEF24BE /* PointsOfInterest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B006A2746AE5F54DE9D564 /* PointsOfInterest.swift */; };
 		D58672158D774563A9B54016 /* SurfaceModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 168258663F0A825C280AC1C9 /* SurfaceModel.swift */; };
 		EF0EA0F4A0EA4B2786C85991 /* SolverModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8028DE3DC94255525752A33E /* SolverModel.swift */; };
 		F1E0AC870560A301484C9102 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 361BF0147CE494D5E19E87F3 /* Theme.swift */; };
@@ -39,6 +41,7 @@
 		0402FCC8F329FB46D14F93AB /* CalculatorPlus.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CalculatorPlus.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DC261630A73E875CF01631B /* Graph2DView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Graph2DView.swift; sourceTree = "<group>"; };
 		168258663F0A825C280AC1C9 /* SurfaceModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceModel.swift; sourceTree = "<group>"; };
+		18B006A2746AE5F54DE9D564 /* PointsOfInterest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointsOfInterest.swift; sourceTree = "<group>"; };
 		19199140AB20D566BD948142 /* Surface3DView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Surface3DView.swift; sourceTree = "<group>"; };
 		2215CBE1349C48EA08306E86 /* Evaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Evaluator.swift; sourceTree = "<group>"; };
 		294163BE3B064CD89742FA4F /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -114,6 +117,7 @@
 				2215CBE1349C48EA08306E86 /* Evaluator.swift */,
 				5096A107091CDADBEB62E0E7 /* Lexer.swift */,
 				C081FE752EFBE04131F33CCB /* Parser.swift */,
+				18B006A2746AE5F54DE9D564 /* PointsOfInterest.swift */,
 				8670EB2A96C16AF525CFB4E7 /* ResultFormatter.swift */,
 			);
 			path = Engine;
@@ -258,6 +262,7 @@
 				334045FF970702C8D8CC583B /* Evaluator.swift in Sources */,
 				BB64D09B2A703DDF23ACCE83 /* Lexer.swift in Sources */,
 				6004C930622882855AAC72D3 /* Parser.swift in Sources */,
+				40DD0F2C89137234F90B9117 /* PointsOfInterest.swift in Sources */,
 				594BEDD5096C1CAFCB0BFE73 /* ResultFormatter.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -278,6 +283,7 @@
 				A213D9B19DF151C2688CF501 /* KeypadView.swift in Sources */,
 				CE1CA42CC80C8130DD42F486 /* Lexer.swift in Sources */,
 				8FBB498688700AC60F92C0AF /* Parser.swift in Sources */,
+				D040A82FCB8DF0280CEF24BE /* PointsOfInterest.swift in Sources */,
 				ABBDC8A6E2496FF5D15FFF12 /* ResultFormatter.swift in Sources */,
 				9E255B25CB19FF210D3EAAA8 /* RootView.swift in Sources */,
 				C273B80809458ABCE480789D /* ScreenshotSupport.swift in Sources */,

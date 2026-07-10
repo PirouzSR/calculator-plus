@@ -3,6 +3,7 @@ import SwiftUI
 /// The calculator readout: typed expression, live preview, committed result.
 struct DisplayView: View {
     var model: CalculatorViewModel
+    @State private var showHistory = false
 
     private var mainLine: String {
         if let result = model.committedResult { return result }
@@ -20,6 +21,20 @@ struct DisplayView: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
             HStack {
+                Button {
+                    showHistory.toggle()
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("History (⌘Y)")
+                .keyboardShortcut("y", modifiers: .command)
+                .popover(isPresented: $showHistory, arrowEdge: .bottom) {
+                    HistoryView(model: model)
+                }
+
                 if !model.expression.isEmpty || model.committedResult != nil {
                     Button {
                         model.backspace()
